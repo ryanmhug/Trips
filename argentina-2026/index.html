@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 
 <html><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Argentina &amp; Patagonia • Pocket Field Guide • 2026</title><meta name="app-build" content="2026-11-24-huemul"><link rel="icon" type="image/png" href="apple-touch-icon-v3.png"><link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-v3.png"><link rel="apple-touch-icon-precomposed" href="apple-touch-icon-v3.png"><meta name="apple-mobile-web-app-title" content="Argentina 2026"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#234238"><style>
+<title>Argentina &amp; Patagonia • Pocket Field Guide • 2026</title><meta name="app-build" content="2026-12-06-current-day-scroll"><link rel="icon" type="image/png" href="apple-touch-icon-v3.png"><link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-v3.png"><link rel="apple-touch-icon-precomposed" href="apple-touch-icon-v3.png"><meta name="apple-mobile-web-app-title" content="Argentina 2026"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#234238"><style>
 :root{--bg:#f7f3ea;--ink:#18231f;--muted:#5d665e;--green:#234238;--sage:#d9e2d2;--rust:#b56b42;--card:#fffdf7;--line:#ded4c2;--blue:#eef7ff;--gold:#fff6ed}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 header{position:sticky;top:0;z-index:20;background:rgba(247,243,234,.96);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:14px}
@@ -495,24 +495,21 @@ document.addEventListener('DOMContentLoaded', function(){
  const cards=Array.from(document.querySelectorAll('details.day-card'));
  const nav=document.querySelector('header nav');
  const buttons=Array.from(document.querySelectorAll('header nav a[data-day]'));
- const dateStr=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
- let today=dateStr;
- // Certain browsers do not emit ISO with en-CA; build the date reliably from parts.
- const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
- const get=(type)=>parts.find(x=>x.type===type)?.value||'';
- today=get('year')+'-'+get('month')+'-'+get('day');
+ const formatter=new Intl.DateTimeFormat('en-US',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'});
  const dayDate=cards.map(c=>c.dataset.date);
- const currentIndex=dayDate.indexOf(today);
- function showDay(id,doScroll){
+ function showDay(id,scrollBehavior){
   const card=document.getElementById(id);if(!card)return;
   cards.forEach(c=>c.open=(c===card));
   buttons.forEach(b=>b.classList.toggle('active',b.dataset.day===id));
-  if(doScroll)card.scrollIntoView({block:'start',behavior:'smooth'});
+  if(scrollBehavior){
+   requestAnimationFrame(()=>{if(card.open)card.scrollIntoView({block:'start',behavior:scrollBehavior});});
+  }
  }
  nav?.addEventListener('click',e=>{
   const a=e.target.closest('a[data-day]');if(!a)return;
-  e.preventDefault();showDay(a.dataset.day,true);
-  try{history.replaceState(null,'','#'+a.dataset.day)}catch(e){}
+  e.preventDefault();
+  showDay(a.dataset.day, matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth');
+  try{history.replaceState({...history.state,itinerarySelectedDay:a.dataset.day},'','#'+a.dataset.day)}catch(e){}
  });
  cards.forEach(c=>c.addEventListener('toggle',()=>{
   if(!c.open)return;
@@ -528,15 +525,33 @@ document.addEventListener('DOMContentLoaded', function(){
   toggle.setAttribute('aria-pressed',dark?'true':'false');
   try { localStorage.setItem('argentina-theme',dark?'dark':'light'); } catch(e) {}
  });
- const hash=location.hash.slice(1);
- const target=cards.some(c=>c.id===hash)?hash:('day'+(currentIndex<0? (today<dayDate[0]?1:dayDate.length):currentIndex+1));
- showDay(target,false);
- cards.forEach(c=>{if(c.dataset.date<today)c.classList.add('is-past')});
  const fill=document.getElementById('tripProgressFill');
  const label=document.getElementById('tripProgressLabel');
- const pct=today<dayDate[0]?0:today>dayDate.at(-1)?100:Math.round((currentIndex+1)/cards.length*100);
- if(fill)fill.style.width=pct+'%';
- if(label)label.textContent=today<dayDate[0]?'Trip begins Nov 28':today>dayDate.at(-1)?'Trip complete':('Day '+(currentIndex+1)+' of '+cards.length);
+ let shownDate;
+ function followTripDate(initial){
+  const parts=formatter.formatToParts(new Date());
+  const get=type=>parts.find(part=>part.type===type).value;
+  const today=get('year')+'-'+get('month')+'-'+get('day');
+  if(today===shownDate)return;
+  shownDate=today;
+  const currentIndex=dayDate.indexOf(today);
+  const hash=location.hash.slice(1);
+  const linkedDay=initial&&history.state?.itinerarySelectedDay!==hash&&cards.find(c=>c.id===hash);
+  const beforeTrip=today<dayDate[0];
+  const afterTrip=today>dayDate.at(-1);
+  const target=linkedDay||cards[currentIndex]||cards[beforeTrip?0:cards.length-1];
+  cards.forEach(c=>c.classList.toggle('is-past',c.dataset.date<today));
+  if(!linkedDay&&history.state?.itinerarySelectedDay===hash){
+   try{history.replaceState(history.state,'',location.pathname+location.search)}catch(e){}
+  }
+  showDay(target.id,linkedDay||currentIndex>=0?'instant':null);
+  const pct=beforeTrip?0:afterTrip?100:Math.round((currentIndex+1)/cards.length*100);
+  if(fill)fill.style.width=pct+'%';
+  if(label)label.textContent=beforeTrip?'Trip begins Nov 28':afterTrip?'Trip complete':('Day '+(currentIndex+1)+' of '+cards.length);
+ }
+ followTripDate(true);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)followTripDate(false);});
+ window.addEventListener('pageshow',()=>followTripDate(false));
 });
 </script><script>
 document.addEventListener('DOMContentLoaded',function(){
